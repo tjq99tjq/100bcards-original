@@ -1,4 +1,4 @@
-name: Import original build & deploy Pages
+name: Import original build
 
 on:
   push:
@@ -7,44 +7,53 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: import-original
   cancel-in-progress: false
 
 jobs:
-  build:
+  import:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Download original build (7.3 MB single file)
-        if: ${{ hashFiles('index.html') == '' }}
+      - name: Download original build
         run: |
           set -euo pipefail
+          mkdir -p _site
           for f in index.html site.css contact.html privacy.html terms.html; do
             echo "fetching $f"
-            curl -fsSL --retry 3 --retry-delay 2 "https://eric-thy.github.io/100bcards/original/$f" -o "$f"
+            curl -fsSL --retry 3 --retry-delay 2 "https://eric-thy.github.io/100bcards/original/$f" -o "_site/$f"
           done
-          ls -la
+          ls -l _site
 
-      - name: Commit imported files
-        if: ${{ hashFiles('index.html') == '' }}
+      - name: Commit to main when missing
         run: |
+          set -euo pipefail
+          if [ ! -f index.html ]; then
+            cp _site/* .
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add index.html site.css contact.html privacy.html terms.html
+            git commit -m "Import original build from eric-thy/100bcards [skip ci]"
+            git push origin HEAD:main
+          else
+            echo "main already has index.html, skip commit"
+          fi
+
+      - name: Publish gh-pages
+        run: |
+          set -euo pipefail
           git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html site.css contact.html privacy.html terms.html
-          git commit -m "Import original build from eric-thy/100bcards [skip ci]"
-          git push
-
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: '.'
-
-      - uses: actions/deploy-pages@v4
+          git config user.email "41898282+github-actions[bot]@163.com"
+          git checkout --orphan gh-pages-next
+          git rm -rf . --quiet || true
+          cp -r _site/. .
+          rm -rf _site
+          touch .nojekyll
+          git add -A
+          git commit -m "Publish original build [skip ci]"
+          git push -f origin HEAD:gh-pages
